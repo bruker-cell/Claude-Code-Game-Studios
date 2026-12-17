@@ -3,6 +3,7 @@ import * as THREE from 'three';
 import { CONFIG } from './config.js';
 import { progress, load, save, stat } from './progress.js';
 import { showTree, hideTree } from './tree.js';
+import { setupLook, concreteTexture, panelTexture, buildProps, createLightShaft, createDust, Particles } from './visuals.js';
 
 load();   // Speicherstand holen
 
@@ -31,14 +32,25 @@ scene.add(new THREE.HemisphereLight(0xfff1dd, 0x5a4a3a, 1.1));
 const sun = new THREE.DirectionalLight(0xffe2b8, 1.6);
 sun.position.set(6, 14, 8);
 sun.castShadow = true;
-sun.shadow.mapSize.set(1024, 1024);
+sun.shadow.mapSize.set(CONFIG.graphics.shadowMap, CONFIG.graphics.shadowMap);
+sun.shadow.bias = -0.0004;
+sun.shadow.normalBias = 0.03;
+setupLook(renderer, scene);
 Object.assign(sun.shadow.camera, { left: -16, right: 16, top: 18, bottom: -18, near: 1, far: 40 });
 scene.add(sun);
 
+const PANEL = panelTexture();
+function panelMap(w, h, d) {                    // Paneel-Textur passend zur Wandgröße kacheln
+  const t = PANEL.clone();
+  t.needsUpdate = true;
+  t.repeat.set((w < d ? d : w) / 3, h / 3);
+  return t;
+}
 function box(w, h, d, color, x, y, z, opts = {}) {
+  const panel = opts.panel ?? (color === 0xe8791d || color === 0x1f7a45);   // Wandfarben bekommen Paneele
   const m = new THREE.Mesh(
     new THREE.BoxGeometry(w, h, d),
-    new THREE.MeshStandardMaterial({ color, roughness: 0.8, metalness: opts.metal ?? 0.05, emissive: opts.emissive ?? 0x000000 })
+    new THREE.MeshStandardMaterial({ color, roughness: 0.8, metalness: opts.metal ?? 0.05, emissive: opts.emissive ?? 0x000000, map: panel ? panelMap(w, h, d) : null })
   );
   m.position.set(x, y, z);
   m.castShadow = opts.noShadow ? false : true;
@@ -70,15 +82,9 @@ const GATE = { w: 6, h: 4.5 };
 const EL = { w: 3.2, h: 3.4 };   // Aufzug in der Westwand
 
 (function buildRoom() {
-  // Boden mit Raster
-  const c = document.createElement('canvas');
-  c.width = c.height = 256;
-  const g = c.getContext('2d');
-  g.fillStyle = '#5b6570'; g.fillRect(0, 0, 256, 256);
-  g.strokeStyle = '#4a535c'; g.lineWidth = 4; g.strokeRect(0, 0, 256, 256);
-  const tex = new THREE.CanvasTexture(c);
-  tex.wrapS = tex.wrapT = THREE.RepeatWrapping;
-  tex.repeat.set(ROOM.x, ROOM.z);
+  // Boden: Beton mit Flecken
+  const tex = concreteTexture();
+  tex.repeat.set(ROOM.x / 2, ROOM.z / 2);
   const floor = new THREE.Mesh(new THREE.PlaneGeometry(ROOM.x * 2, ROOM.z * 2), new THREE.MeshStandardMaterial({ map: tex, roughness: 0.9 }));
   floor.rotation.x = -Math.PI / 2;
   floor.receiveShadow = true;
@@ -118,7 +124,7 @@ const EL = { w: 3.2, h: 3.4 };   // Aufzug in der Westwand
     scene.add(m);
   }
   // Decke und Lichtbänder
-  const ceil = box(ROOM.x * 2 + 1.2, 0.4, ROOM.z * 2 + 1.2, 0x3a3f46, 0, ROOM.h + 0.2, 0, { noShadow: true });
+  const ceil = box(ROOM.x * 2 + 1.2, 0.4, ROOM.z * 2 + 1.2, 0x666d78, 0, ROOM.h + 0.2, 0, { noShadow: true });
   for (let z = -10; z <= 10; z += 10) box(ROOM.x * 2 - 4, 0.1, 0.8, 0xffffff, 0, ROOM.h - 0.05, z, { emissive: 0xffffff, noShadow: true });
 })();
 
@@ -160,6 +166,16 @@ let elevLamp;
   elevLamp = box(0.5, 0.25, 0.2, 0x331100, -ROOM.x + 0.2, EL.h + 0.5, 0, { noShadow: true });
 })();
 
+// Deko, Lichtschacht, Staub, Partikel
+const propColliders = buildProps(scene, { ROOM, GATE, EL });
+const shaft = createLightShaft(scene, { ROOM, GATE });
+const updateDust = createDust(scene, { ROOM });
+const sparks = new Particles(scene, { max: 140, size: 0.16, gravity: 9 });
+const puffs = new Particles(scene, { max: 100, size: 0.55, gravity: -0.4 });
+const machineGlow = new THREE.PointLight(0xff7a30, 0, 7);
+machineGlow.position.set(8.5, 2.4, -2);
+scene.add(machineGlow);
+
 // Draußen: Schrotthalde als Kulisse
 (function buildOutside() {
   const ground = new THREE.Mesh(new THREE.PlaneGeometry(200, 120), new THREE.MeshStandardMaterial({ color: 0x6b4a2e, roughness: 1 }));
@@ -176,7 +192,7 @@ let elevLamp;
   // Kran als Silhouette
   box(0.8, 22, 0.8, 0x2b2b2b, -18, 11, -ROOM.z - 25, { noShadow: true });
   box(22, 0.6, 0.6, 0x2b2b2b, -9, 22, -ROOM.z - 25, { noShadow: true });
-  const sunDisc = new THREE.Mesh(new THREE.CircleGeometry(5, 24), new THREE.MeshBasicMaterial({ color: 0xffe9a8 }));
+  const sunDisc = new THREE.Mesh(new THREE.CircleGeometry(5, 24), new THREE.MeshBasicMaterial({ color: 0xffe9a8, fog: false }));
   sunDisc.position.set(18, 22, -ROOM.z - 90);
   scene.add(sunDisc);
 })();
@@ -479,7 +495,7 @@ function useBucket() {
 }
 
 // ---------- Update ----------
-const BEAMS = [{ x0: BELT.x - 0.9, x1: BELT.x + 0.9, z0: BELT.z0, z1: BELT.z1 + 1.8 }, { x0: MACHINE.x - MACHINE.w / 2 - 0.5, x1: MACHINE.x + MACHINE.w / 2 + 0.5, z0: MACHINE.z - MACHINE.d / 2 - 0.5, z1: MACHINE.z + MACHINE.d / 2 + 0.5 }];
+const BEAMS = [...propColliders, { x0: BELT.x - 0.9, x1: BELT.x + 0.9, z0: BELT.z0, z1: BELT.z1 + 1.8 }, { x0: MACHINE.x - MACHINE.w / 2 - 0.5, x1: MACHINE.x + MACHINE.w / 2 + 0.5, z0: MACHINE.z - MACHINE.d / 2 - 0.5, z1: MACHINE.z + MACHINE.d / 2 + 0.5 }];
 function blocked(x, z) {
   const cab = state.elevOpen && Math.abs(z) < EL.w / 2 - 0.4 && x < -ROOM.x + 0.5 && x > -ROOM.x - 2.8;
   if (cab) return false;
@@ -500,7 +516,9 @@ function tick(dt) {
     if (!blocked(player.x + dx, player.z)) player.x += dx;
     if (!blocked(player.x, player.z + dz)) player.z += dz;
   }
-  camera.position.set(player.x, CONFIG.player.eyeHeight, player.z);
+  const moving = canMove && (f || s);
+  state.bob = (state.bob || 0) + (moving ? dt * stat('speed') * 1.9 : 0);
+  camera.position.set(player.x, CONFIG.player.eyeHeight + (moving ? Math.sin(state.bob * 2) * CONFIG.graphics.headBob : 0), player.z);
   camera.rotation.set(player.pitch, player.yaw, 0);
 
   // Tag und Lieferungen
@@ -543,6 +561,7 @@ function tick(dt) {
     if (g.position.y <= g.userData.half) {
       g.position.y = g.userData.half;
       g.userData.falling = false;
+      puffs.burst(g.position.x, 0.1, g.position.z, 4, 0.7, 0.9, 0x8a7358);
       g.userData.vz = 0;
       g.rotation.x = g.rotation.z = 0;
     }
@@ -554,6 +573,8 @@ function tick(dt) {
     state.busy -= dt;
     machineGroup.position.x = MACHINE.x + Math.sin(performance.now() * 0.05) * 0.015;
     statusLight.material.emissive.setHex(0xff3300);
+    machineGlow.intensity = 14 + Math.sin(performance.now() * 0.03) * 4;
+    if (Math.random() < 0.7) sparks.burst(MACHINE.x, MACHINE.h + 0.6, MACHINE.z, 1, 2.4, 0.55, 0xffb347);
     rollers[0].rotation.x += dt * 6; rollers[1].rotation.x -= dt * 6;
     if (state.busy <= 0) {
       const g = makeProduct(CONFIG.scrap[state.current].product);
@@ -565,6 +586,7 @@ function tick(dt) {
     }
   } else {
     machineGroup.position.x = MACHINE.x;
+    machineGlow.intensity = 0;
     statusLight.material.emissive.setHex(state.queue.length ? 0xff3300 : 0x113300);
   }
   for (const g of [...state.belt]) {
@@ -573,10 +595,14 @@ function tick(dt) {
       state.money += g.userData.value;
       popup(g.position, '+$' + g.userData.value);
       blip(880, 0.1, 0.1);
+      sparks.burst(g.position.x, 0.9, g.position.z, 10, 2.2, 0.7, 0xffd24a);
       scene.remove(g);
       state.belt.splice(state.belt.indexOf(g), 1);
     }
   }
+
+  shaft.material.opacity = 0.14 * state.gateOpen;
+  sparks.update(dt); puffs.update(dt); updateDust(dt);
 
   // Aufzug: Türen, Lampe, Einsteigen, Fahrt
   state.elevDoor += ((state.elevOpen ? 1 : 0) - state.elevDoor) * Math.min(1, dt * 4);

@@ -1,7 +1,7 @@
 // Alle Spielwerte an einer Stelle. Zum Balancen nur hier etwas ändern.
 export const CONFIG = {
   day: {
-    lengthSec: 150,        // Länge eines Tages in Sekunden
+    lengthSec: 90,         // Länge eines Tages in Sekunden
     deliveries: 3,         // Lieferungen pro Tag (später bis 10)
     announceSec: 4,        // so lange läuft der Ton, bevor das Tor aufgeht
     piecesPerDelivery: 9,  // Schrottteile pro Lieferung
@@ -34,6 +34,14 @@ export const CONFIG = {
     stahl:  { shape: 'barren', color: 0xaeb7c2 },
     kupfer: { shape: 'barren', color: 0xc9733a },
     gold:   { shape: 'muenze', color: 0xffc83a },
+  },
+  // Optik
+  graphics: {
+    exposure: 1.0,         // Gesamthelligkeit
+    envIntensity: 0.7,     // Metall-Spiegelung
+    shadowMap: 2048,       // Schattenqualität (1024 für schwache Handys)
+    dustMotes: 160,        // schwebender Staub
+    headBob: 0.035,        // Kopfwippen beim Laufen (0 = aus)
   },
   // Skillpunkte nach jedem Tag
   tree: {
