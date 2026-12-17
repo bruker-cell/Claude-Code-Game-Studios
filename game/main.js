@@ -160,7 +160,7 @@ mbox(MACHINE.w + 0.2, 0.15, MACHINE.d + 0.2, 0x1c1c1c, 0, 0.08, 0);             
 const hopper = new THREE.Group();
 hopper.position.set(0, MACHINE.h, 0);
 machineGroup.add(hopper);
-const hopMat = new THREE.MeshStandardMaterial({ color: 0xf5c518, roughness: 0.5, metalness: 0.2, side: THREE.DoubleSide });
+const hopMat = new THREE.MeshStandardMaterial({ color: 0xf5c518, roughness: 0.6, metalness: 0, emissive: 0x6b5200, side: THREE.DoubleSide });
 const funnel = new THREE.Mesh(new THREE.CylinderGeometry(1.9, 1.1, 0.9, 4, 1, true), hopMat);
 funnel.rotation.y = Math.PI / 4;
 funnel.position.y = 0.45;
@@ -170,6 +170,34 @@ const hopperHit = new THREE.Mesh(new THREE.BoxGeometry(2.8, 1.1, 2.8), new THREE
 hopperHit.position.set(0, 0.5, 0);
 hopperHit.userData.hopper = true;
 hopper.add(hopperHit);
+// Details: Warnstreifen, Bedienpult, Rohr, Ausgabeschacht, Walzen
+const stripe = new THREE.Mesh(new THREE.BoxGeometry(MACHINE.w + 0.04, 0.22, MACHINE.d + 0.04), new THREE.MeshStandardMaterial({ map: hazardTexture(), roughness: 0.6 }));
+stripe.material.map.repeat.set(6, 1);
+stripe.position.set(0, 0.35, 0);
+machineGroup.add(stripe);
+mbox(1.0, 0.7, 0.35, 0x24313f, -0.95, 1.0, MACHINE.d / 2 + 0.17);                       // Bedienpult vorn
+mbox(0.8, 0.4, 0.05, 0x0c1a10, -0.95, 1.08, MACHINE.d / 2 + 0.36, 0x1fd16a);             // Bildschirm
+for (let i = 0; i < 3; i++) mbox(0.16, 0.16, 0.08, [0xd63a2a, 0xf5c518, 0x3fd17a][i], -1.2 + i * 0.25, 0.77, MACHINE.d / 2 + 0.38);
+mbox(0.35, 3.0, 0.35, 0x8a8f98, -MACHINE.w / 2 + 0.3, 1.5, -MACHINE.d / 2 + 0.3);     // Abluftrohr
+mbox(0.55, 0.25, 0.55, 0x2b2b2b, -MACHINE.w / 2 + 0.3, 3.05, -MACHINE.d / 2 + 0.3);
+mbox(0.9, 0.45, 0.7, 0x1c1c1c, 0.05, 0.8, MACHINE.d / 2 + 0.3);                        // Ausgabeschacht
+mbox(0.9, 0.08, 0.7, 0x8a8f98, 0.05, 0.55, MACHINE.d / 2 + 0.55);
+const rollers = [];
+for (const sx of [-0.4, 0.4]) {                  // Zahnwalzen im Trichter
+  const r = new THREE.Group();
+  const cyl = new THREE.Mesh(new THREE.CylinderGeometry(0.3, 0.3, 2.2, 10), new THREE.MeshStandardMaterial({ color: 0x555b63, roughness: 0.5, metalness: 0.6 }));
+  cyl.rotation.z = Math.PI / 2;
+  r.add(cyl);
+  for (let k = 0; k < 8; k++) {
+    const t = new THREE.Mesh(new THREE.BoxGeometry(2.0, 0.14, 0.14), new THREE.MeshStandardMaterial({ color: 0xd6dbe0, metalness: 0.7, roughness: 0.4 }));
+    t.position.set(0, Math.sin(k * Math.PI / 4) * 0.36, Math.cos(k * Math.PI / 4) * 0.36);
+    t.rotation.x = k * Math.PI / 4;
+    r.add(t);
+  }
+  r.position.set(0, 0.1, sx);
+  hopper.add(r);
+  rollers.push(r);
+}
 const statusLight = mbox(0.4, 0.4, 0.4, 0x331100, MACHINE.w / 2 - 0.4, MACHINE.h + 0.25, MACHINE.d / 2 - 0.4);
 // Förderband nach Süden
 const BELT = { x: MACHINE.x, z0: MACHINE.z + MACHINE.d / 2, z1: 9 };
@@ -202,6 +230,34 @@ function makeScrap(type) {
   else if (type === 'motor') { mk(scrapGeo.motorBody, scrapMats.motor); mk(scrapGeo.motorCyl, scrapMats.blech, 0, 0.3, 0); half = 0.2; }
   else { mk(scrapGeo.board, scrapMats.elektronik); mk(scrapGeo.chip, chipMat, 0.1, 0.09, 0); half = 0.06; }
   g.userData = { scrap: true, type, half };
+  return g;
+}
+
+// Produkte aus dem Schredder: Barren oder Münzen
+const productGeo = {
+  barren: new THREE.BoxGeometry(0.5, 0.16, 0.26),
+  muenze: new THREE.CylinderGeometry(0.17, 0.17, 0.035, 18),
+};
+const productMats = {};
+function makeProduct(kind) {
+  const def = CONFIG.products[kind];
+  productMats[kind] = productMats[kind] || new THREE.MeshStandardMaterial({ color: def.color, roughness: 0.35, metalness: 0.4, emissive: def.color, emissiveIntensity: 0.3 });
+  const g = new THREE.Group();
+  if (def.shape === 'barren') {
+    const m = new THREE.Mesh(productGeo.barren, productMats[kind]);
+    m.castShadow = true;
+    g.add(m);
+    const top = new THREE.Mesh(new THREE.BoxGeometry(0.38, 0.03, 0.16), productMats[kind]);   // abgesetzte Oberseite
+    top.position.y = 0.09;
+    g.add(top);
+  } else {
+    for (let i = 0; i < 3; i++) {                  // kleiner Münzstapel
+      const m = new THREE.Mesh(productGeo.muenze, productMats[kind]);
+      m.position.set(i * 0.02, 0.02 + i * 0.04, 0);
+      m.castShadow = true;
+      g.add(m);
+    }
+  }
   return g;
 }
 
@@ -449,10 +505,10 @@ function tick(dt) {
     state.busy -= dt;
     machineGroup.position.x = MACHINE.x + Math.sin(performance.now() * 0.05) * 0.015;
     statusLight.material.emissive.setHex(0xff3300);
+    rollers[0].rotation.x += dt * 6; rollers[1].rotation.x -= dt * 6;
     if (state.busy <= 0) {
-      const g = makeScrap(state.current);
-      g.scale.setScalar(0.6);
-      g.position.set(BELT.x, 0.6, BELT.z0 + 0.2);
+      const g = makeProduct(CONFIG.scrap[state.current].product);
+      g.position.set(BELT.x, 0.62, BELT.z0 + 0.6);
       g.userData.value = CONFIG.scrap[state.current].value;
       scene.add(g);
       state.belt.push(g);

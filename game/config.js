@@ -25,8 +25,14 @@ export const CONFIG = {
   },
   scrap: {
     // weight = belegte Eimer-Plätze, value = Geld pro Teil, chance = Anteil an Lieferung
-    blech:      { weight: 1, value: 10, chance: 0.55, color: 0xb9c2cc },
-    motor:      { weight: 2, value: 25, chance: 0.30, color: 0xd9531e },
-    elektronik: { weight: 1, value: 60, chance: 0.15, color: 0x2fa8d8 },
+    blech:      { weight: 1, value: 10, chance: 0.55, color: 0xb9c2cc, product: 'stahl' },
+    motor:      { weight: 2, value: 25, chance: 0.30, color: 0xd9531e, product: 'kupfer' },
+    elektronik: { weight: 1, value: 60, chance: 0.15, color: 0x2fa8d8, product: 'gold' },
+  },
+  // Was aus dem Schredder kommt
+  products: {
+    stahl:  { shape: 'barren', color: 0xaeb7c2 },
+    kupfer: { shape: 'barren', color: 0xc9733a },
+    gold:   { shape: 'muenze', color: 0xffc83a },
   },
 };
