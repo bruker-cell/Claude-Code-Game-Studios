@@ -1,6 +1,10 @@
 // Schrottwerk – Meilenstein 1: ein Raum, Tor mit Lieferton, Eimer, ein Schredder.
 import * as THREE from 'three';
 import { CONFIG } from './config.js';
+import { progress, load, save, stat } from './progress.js';
+import { showTree, hideTree } from './tree.js';
+
+load();   // Speicherstand holen
 
 // ---------- Hilfsfunktionen ----------
 const $ = (id) => document.getElementById(id);
@@ -63,6 +67,7 @@ function hazardTexture() {
 // ---------- Raum ----------
 const ROOM = { x: 12, z: 15, h: 10 };
 const GATE = { w: 6, h: 4.5 };
+const EL = { w: 3.2, h: 3.4 };   // Aufzug in der Westwand
 
 (function buildRoom() {
   // Boden mit Raster
@@ -81,10 +86,18 @@ const GATE = { w: 6, h: 4.5 };
 
   const ORANGE = 0xe8791d, GREEN = 0x1f7a45;
   // Seitenwände: unten grün, oben orange
-  for (const sx of [-1, 1]) {
+  for (const sx of [1]) {
     box(0.6, 2, ROOM.z * 2, GREEN, sx * (ROOM.x + 0.3), 1, 0);
     box(0.6, ROOM.h - 2, ROOM.z * 2, ORANGE, sx * (ROOM.x + 0.3), 2 + (ROOM.h - 2) / 2, 0);
   }
+  // Westwand mit Aufzug-Öffnung
+  const segLen = ROOM.z - EL.w / 2;
+  for (const sz of [-1, 1]) {
+    const cz = sz * (EL.w / 2 + segLen / 2);
+    box(0.6, 2, segLen, GREEN, -(ROOM.x + 0.3), 1, cz);
+    box(0.6, ROOM.h - 2, segLen, ORANGE, -(ROOM.x + 0.3), 2 + (ROOM.h - 2) / 2, cz);
+  }
+  box(0.6, ROOM.h - EL.h, EL.w, ORANGE, -(ROOM.x + 0.3), EL.h + (ROOM.h - EL.h) / 2, 0);
   // Rückwand (Süd)
   box(ROOM.x * 2 + 1.2, 2, 0.6, GREEN, 0, 1, ROOM.z + 0.3);
   box(ROOM.x * 2 + 1.2, ROOM.h - 2, 0.6, ORANGE, 0, 2 + (ROOM.h - 2) / 2, ROOM.z + 0.3);
@@ -120,6 +133,32 @@ const siren = new THREE.PointLight(0xff7a00, 0, 14);
 siren.position.set(0, GATE.h + 1.2, -ROOM.z + 1.5);
 scene.add(siren);
 const sirenLamp = box(0.5, 0.5, 0.5, 0x552200, 0, GATE.h + 1.2, -ROOM.z + 1.2, { noShadow: true });
+
+// Aufzug: Kabine hinter der Westwand, zwei Schiebetüren
+const elevDoors = [];
+let elevLamp;
+(function buildElevator() {
+  const X0 = -ROOM.x - 0.6;                       // Außenkante der Wand
+  box(3.2, 0.1, EL.w + 0.6, 0x2b2f36, X0 - 1.6, 0.05, 0);                         // Boden
+  box(3.2, 0.2, EL.w + 0.6, 0x2b2f36, X0 - 1.6, EL.h + 0.1, 0);                   // Decke
+  box(0.2, EL.h, EL.w + 0.6, 0x24313f, X0 - 3.2, EL.h / 2, 0);                    // Rückwand
+  for (const sz of [-1, 1]) box(3.2, EL.h, 0.2, 0x24313f, X0 - 1.6, EL.h / 2, sz * (EL.w / 2 + 0.1)); // Seitenwände
+  box(2.4, 0.08, 0.4, 0xffffff, X0 - 1.6, EL.h - 0.08, 0, { emissive: 0xfff2cc, noShadow: true }); // Licht
+  box(0.1, 0.5, 0.9, 0x111111, X0 - 3.05, 1.5, 0);                               // Panel
+  box(0.05, 0.3, 0.6, 0x000000, X0 - 3.0, 1.5, 0, { emissive: 0xffa800, noShadow: true });
+  const light = new THREE.PointLight(0xffe0b0, 12, 9);
+  light.position.set(X0 - 1.6, EL.h - 0.5, 0);
+  scene.add(light);
+  const hz = hazardTexture(); hz.repeat.set(1, 2);
+  for (const sz of [-1, 1]) {
+    const d = new THREE.Mesh(new THREE.BoxGeometry(0.12, EL.h, EL.w / 2), new THREE.MeshStandardMaterial({ map: hz, roughness: 0.5, metalness: 0.3 }));
+    d.position.set(-ROOM.x - 0.1, EL.h / 2, sz * EL.w / 4);
+    d.userData.sz = sz;
+    scene.add(d);
+    elevDoors.push(d);
+  }
+  elevLamp = box(0.5, 0.25, 0.2, 0x331100, -ROOM.x + 0.2, EL.h + 0.5, 0, { noShadow: true });
+})();
 
 // Draußen: Schrotthalde als Kulisse
 (function buildOutside() {
@@ -263,7 +302,7 @@ function makeProduct(kind) {
 
 const floorScrap = [];   // liegt am Boden und kann aufgehoben werden
 function spawnDelivery() {
-  for (let i = 0; i < CONFIG.day.piecesPerDelivery; i++) {
+  for (let i = 0; i < Math.round(stat('pieces')); i++) {
     const g = makeScrap(pickScrapType());
     g.position.set(rand(-2.2, 2.2), rand(2.5, 4.2), -ROOM.z - 1.5 - i * 0.25);   // draußen vor dem Tor
     g.rotation.set(rand(0, 3), rand(0, 3), rand(0, 3));
@@ -318,7 +357,9 @@ function blip(freq, dur = 0.08, vol = 0.12) {
 
 // ---------- Spielzustand ----------
 const state = {
-  money: 0, day: 1, time: 0, ended: false,
+  money: progress.money, day: progress.day, time: 0,
+  phase: 'day',                     // day, evening (Aufzug offen), riding, tree
+  elevOpen: false, elevDoor: 0, rideT: 0, dayStartMoney: progress.money,
   nextDelivery: 0, announcing: 0, gateOpen: 0, gateTimer: 0, announceLeft: 0,
   bucket: [],                       // Liste von Typen
   queue: [], current: null, busy: 0,
@@ -328,10 +369,10 @@ const state = {
 function bucketSlots() { return state.bucket.reduce((s, t) => s + CONFIG.scrap[t].weight, 0); }
 
 function startDay() {
-  state.time = 0; state.ended = false; state.nextDelivery = 0;
-  const n = CONFIG.day.deliveries;
+  state.time = 0; state.nextDelivery = 0;
+  const n = Math.round(stat('deliveries'));
   state.deliveryTimes = [];
-  for (let i = 0; i < n; i++) state.deliveryTimes.push(((i + 0.4) / n) * CONFIG.day.lengthSec * 0.8);
+  for (let i = 0; i < n; i++) state.deliveryTimes.push(((i + 0.4) / n) * stat('dayLength') * 0.8);
 }
 startDay();
 
@@ -369,7 +410,7 @@ bucketModel.position.set(0.42, -0.36, -0.75);
 bucketModel.rotation.set(0.2, 0, 0.1);
 camera.add(bucketModel);
 function updateBucketModel() {
-  const f = Math.min(1, bucketSlots() / CONFIG.bucket.slots);
+  const f = Math.min(1, bucketSlots() / stat('slots'));
   bFill.visible = f > 0;
   bFill.scale.y = Math.max(0.05, f);
   bFill.position.y = -0.15 + 0.125 * bFill.scale.y;
@@ -380,6 +421,7 @@ const keys = {};
 const player = { x: 0, z: 10, yaw: 0, pitch: 0 };
 addEventListener('keydown', (e) => (keys[e.code] = true));
 addEventListener('keyup', (e) => (keys[e.code] = false));
+addEventListener('blur', () => { for (const k in keys) keys[k] = false; });   // keine hängenden Tasten
 $('overlay').addEventListener('click', () => {
   audio = audio || new (window.AudioContext || window.webkitAudioContext)();
   audio.resume();
@@ -387,7 +429,7 @@ $('overlay').addEventListener('click', () => {
   $('overlay').style.display = 'none';
 });
 document.addEventListener('pointerlockchange', () => {
-  if (!document.pointerLockElement) $('overlay').style.display = 'flex';
+  if (!document.pointerLockElement && (state.phase === 'day' || state.phase === 'evening')) $('overlay').style.display = 'flex';
 });
 addEventListener('mousemove', (e) => {
   if (!document.pointerLockElement) return;
@@ -406,6 +448,7 @@ const ray = new THREE.Raycaster();
 ray.far = CONFIG.player.reach;
 function lookTarget() {
   camera.updateMatrixWorld();
+  ray.far = stat('reach');
   ray.setFromCamera(new THREE.Vector2(0, 0), camera);
   const hits = ray.intersectObjects([...floorScrap, hopperHit, machineBody], true);
   for (const h of hits) {
@@ -422,7 +465,7 @@ function useBucket() {
   if (!tg) return;
   if (tg.kind === 'scrap') {
     const w = CONFIG.scrap[tg.obj.userData.type].weight;
-    if (bucketSlots() + w > CONFIG.bucket.slots) { blip(140, 0.15); return; }
+    if (bucketSlots() + w > stat('slots')) { blip(140, 0.15); return; }
     state.bucket.push(tg.obj.userData.type);
     scene.remove(tg.obj);
     floorScrap.splice(floorScrap.indexOf(tg.obj), 1);
@@ -438,18 +481,22 @@ function useBucket() {
 // ---------- Update ----------
 const BEAMS = [{ x0: BELT.x - 0.9, x1: BELT.x + 0.9, z0: BELT.z0, z1: BELT.z1 + 1.8 }, { x0: MACHINE.x - MACHINE.w / 2 - 0.5, x1: MACHINE.x + MACHINE.w / 2 + 0.5, z0: MACHINE.z - MACHINE.d / 2 - 0.5, z1: MACHINE.z + MACHINE.d / 2 + 0.5 }];
 function blocked(x, z) {
+  const cab = state.elevOpen && Math.abs(z) < EL.w / 2 - 0.4 && x < -ROOM.x + 0.5 && x > -ROOM.x - 2.8;
+  if (cab) return false;
   if (x < -ROOM.x + 0.5 || x > ROOM.x - 0.5 || z < -ROOM.z + 0.5 || z > ROOM.z - 0.5) return true;
   return BEAMS.some((b) => x > b.x0 && x < b.x1 && z > b.z0 && z < b.z1);
 }
 
 function tick(dt) {
+  if (state.phase === 'tree') return;
   // Laufen
   const f = (keys.KeyW || keys.ArrowUp ? 1 : 0) - (keys.KeyS || keys.ArrowDown ? 1 : 0);
   const s = (keys.KeyD || keys.ArrowRight ? 1 : 0) - (keys.KeyA || keys.ArrowLeft ? 1 : 0);
-  if (f || s) {
+  const canMove = state.phase === 'day' || state.phase === 'evening';
+  if (canMove && (f || s)) {
     const len = Math.hypot(f, s);
-    const dx = (-Math.sin(player.yaw) * f + Math.cos(player.yaw) * s) / len * CONFIG.player.speed * dt;
-    const dz = (-Math.cos(player.yaw) * f - Math.sin(player.yaw) * s) / len * CONFIG.player.speed * dt;
+    const dx = (-Math.sin(player.yaw) * f + Math.cos(player.yaw) * s) / len * stat('speed') * dt;
+    const dz = (-Math.cos(player.yaw) * f - Math.sin(player.yaw) * s) / len * stat('speed') * dt;
     if (!blocked(player.x + dx, player.z)) player.x += dx;
     if (!blocked(player.x, player.z + dz)) player.z += dz;
   }
@@ -457,18 +504,20 @@ function tick(dt) {
   camera.rotation.set(player.pitch, player.yaw, 0);
 
   // Tag und Lieferungen
-  if (!state.ended) {
+  if (state.phase === 'day') {
     state.time += dt;
-    if (state.time >= CONFIG.day.lengthSec) {
-      state.ended = true;
-      banner('Tag vorbei! Der Aufzug kommt in Meilenstein 2.', 6);
+    if (state.time >= stat('dayLength')) {
+      state.phase = 'evening';
+      state.elevOpen = true;
+      banner('Tag vorbei! Füll noch Maschinen auf, dann nimm den Aufzug links.', 8);
+      blip(330, 0.4);
     }
     const i = state.nextDelivery;
     if (i < state.deliveryTimes.length && state.time >= state.deliveryTimes[i]) {
       state.nextDelivery++;
       state.announceLeft = CONFIG.day.announceSec;
       playDeliveryTone(i);
-      banner('Lieferung ' + (i + 1) + ' von ' + CONFIG.day.deliveries + ' kündigt sich an …', CONFIG.day.announceSec);
+      banner('Lieferung ' + (i + 1) + ' von ' + state.deliveryTimes.length + ' kündigt sich an …', CONFIG.day.announceSec);
     }
   }
   if (state.announceLeft > 0) {
@@ -500,7 +549,7 @@ function tick(dt) {
   }
 
   // Schredder
-  if (!state.current && state.queue.length) { state.current = state.queue.shift(); state.busy = CONFIG.machine.secondsPerPiece; }
+  if (!state.current && state.queue.length) { state.current = state.queue.shift(); state.busy = stat('secondsPerPiece'); }
   if (state.current) {
     state.busy -= dt;
     machineGroup.position.x = MACHINE.x + Math.sin(performance.now() * 0.05) * 0.015;
@@ -509,7 +558,7 @@ function tick(dt) {
     if (state.busy <= 0) {
       const g = makeProduct(CONFIG.scrap[state.current].product);
       g.position.set(BELT.x, 0.62, BELT.z0 + 0.6);
-      g.userData.value = CONFIG.scrap[state.current].value;
+      g.userData.value = Math.round(CONFIG.scrap[state.current].value * stat('valueMult'));
       scene.add(g);
       state.belt.push(g);
       state.current = null;
@@ -529,15 +578,80 @@ function tick(dt) {
     }
   }
 
+  // Aufzug: Türen, Lampe, Einsteigen, Fahrt
+  state.elevDoor += ((state.elevOpen ? 1 : 0) - state.elevDoor) * Math.min(1, dt * 4);
+  for (const d of elevDoors) d.position.z = d.userData.sz * (EL.w / 4 + state.elevDoor * EL.w / 2);
+  elevLamp.material.emissive.setHex(state.elevOpen ? 0x22ff66 : 0x331100);
+  if (state.phase === 'evening' && player.x < -ROOM.x - 0.3 && Math.abs(player.z) < EL.w / 2) {
+    state.phase = 'riding'; state.elevOpen = false; state.rideT = 2.2;
+    $('fade').style.opacity = 1;
+    blip(110, 1.2, 0.2);
+  }
+  if (state.phase === 'riding') {
+    state.rideT -= dt;
+    if (state.rideT <= 0) openTree();
+  }
+
   // HUD
   $('money').textContent = '$' + state.money.toLocaleString('de-DE');
-  $('clock').textContent = fmtClock(CONFIG.day.lengthSec - state.time);
+  $('clock').textContent = fmtClock(stat('dayLength') - state.time);
   $('day').firstChild.textContent = 'Tag ' + state.day;
   const slots = bucketSlots();
-  $('bcount').textContent = slots + '/' + CONFIG.bucket.slots;
-  $('barfill').style.width = (slots / CONFIG.bucket.slots) * 100 + '%';
+  $('bcount').textContent = slots + '/' + stat('slots');
+  $('barfill').style.width = (slots / stat('slots')) * 100 + '%';
   const tg = lookTarget();
-  $('hint').textContent = !tg ? '' : tg.kind === 'scrap' ? 'Klick: Schrott aufnehmen' : state.bucket.length ? 'Klick: Eimer in den Schredder kippen' : 'Schredder – erst Schrott im Eimer sammeln';
+  $('hint').textContent = !tg ? (state.phase === 'evening' ? 'Aufzug links: fahr zum Skilltree' : '') : tg.kind === 'scrap' ? 'Klick: Schrott aufnehmen' : state.bucket.length ? 'Klick: Eimer in den Schredder kippen' : 'Schredder – erst Schrott im Eimer sammeln';
+}
+
+// ---------- Skilltree und nächster Tag ----------
+let autoNext = 0;
+function settlePending() {
+  // Alles, was noch im Schredder oder auf dem Band ist, wird sofort ausgezahlt (nichts geht verloren).
+  const v = (t) => Math.round(CONFIG.scrap[t].value * stat('valueMult'));
+  let sum = 0;
+  for (const t of state.queue) sum += v(t);
+  if (state.current) sum += v(state.current);
+  for (const g of state.belt) sum += g.userData.value;
+  state.money += sum;
+  return sum;
+}
+function openTree() {
+  if (state.phase !== 'riding') return;
+  state.phase = 'tree';
+  settlePending();
+  const dayDone = progress.day;
+  progress.day += 1;               // Tag zählt sofort als geschafft, damit ein Neuladen im Baum keine Punkte doppelt gibt
+  progress.money = state.money;
+  const earned = state.money - state.dayStartMoney;
+  const gained = CONFIG.tree.pointsPerDay + Math.floor(earned / CONFIG.tree.moneyPerPoint);
+  progress.points += gained;
+  save();
+  document.exitPointerLock?.();
+  $('fade').style.opacity = 0;
+  showTree({ earned, gained, dayDone }, {
+    onNext: nextDay,
+    onBought() {          // Alle Punkte ausgegeben = fertig gelevelt: nächster Tag startet von selbst
+      clearTimeout(autoNext);
+      if (progress.points === 0) autoNext = setTimeout(() => state.phase === 'tree' && nextDay(), 1500);
+    },
+  });
+}
+function nextDay() {
+  if (state.phase !== 'tree') return;
+  clearTimeout(autoNext);
+  hideTree();
+  for (const g of [...floorScrap, ...state.belt]) scene.remove(g);
+  floorScrap.length = 0; state.belt.length = 0; state.queue.length = 0; state.bucket.length = 0; state.current = null;
+  updateBucketModel();
+  state.day = progress.day;
+  Object.assign(player, { x: 0, z: 10, yaw: 0, pitch: 0 });
+  Object.assign(state, { gateTimer: 0, announceLeft: 0, elevOpen: false, elevDoor: 0, phase: 'day', dayStartMoney: state.money });
+  siren.intensity = 0;
+  startDay();
+  save();
+  banner('Tag ' + state.day + ' beginnt', 3);
+  try { renderer.domElement.requestPointerLock?.()?.catch?.(() => {}); } catch (e) { /* Browser verlangt einen Klick */ }
+  setTimeout(() => { if (!document.pointerLockElement && state.phase === 'day') $('overlay').style.display = 'flex'; }, 400);
 }
 
 // ---------- Hauptschleife und Test-Zugriff ----------
@@ -556,7 +670,7 @@ requestAnimationFrame(frame);
 
 // Für automatische Tests: Schleife anhalten und von Hand steppen.
 window.__game = {
-  state, player, keys, floorScrap, CONFIG,
+  state, player, keys, floorScrap, CONFIG, progress, nextDay,
   manual(v = true) { manual = v; },
   step(dt = 0.05, n = 1) { for (let i = 0; i < n; i++) tick(dt); renderer.render(scene, camera); },
   look(yaw, pitch) { player.yaw = yaw; player.pitch = pitch; },
